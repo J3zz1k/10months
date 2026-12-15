@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#030611">
+<title>10 месяцев вместе</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { width:100%; height:100%; margin:0; overflow:hidden; background:#02040b; }
+  body { position:fixed; inset:0; overscroll-behavior:none; touch-action:pan-x pan-y; font-family:Georgia,"Times New Roman",serif; }
+  #app { position:fixed; inset:0; overflow:hidden; background:radial-gradient(ellipse at 50% 45%,#101b38 0%,#030611 65%,#010208 100%); }
+  canvas { display:block; width:100%; height:100%; }
+  #hud { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none; padding: max(22px,env(safe-area-inset-top)) max(24px,env(safe-area-inset-right)) max(22px,env(safe-area-inset-bottom)) max(24px,env(safe-area-inset-left)); }
+  #caption { max-width:min(90vw,900px); text-align:center; color:rgba(255,247,239,.91); font-size:clamp(20px,3.2vw,38px); line-height:1.28; letter-spacing:.035em; text-shadow:0 0 18px rgba(255,210,190,.34),0 2px 18px #000; opacity:0; transform:translateY(10px); transition:opacity 1.15s ease, transform 1.15s ease; }
+  #caption.show { opacity:1; transform:translateY(0); }
+  #caption .date { display:block; font-family:Arial,sans-serif; font-size:clamp(12px,1.55vw,18px); font-weight:300; letter-spacing:.28em; margin-bottom:13px; color:rgba(255,224,210,.78); }
+  #caption .big { display:block; font-size:clamp(34px,6.2vw,76px); line-height:1.08; letter-spacing:.015em; }
+  #caption .small { display:block; margin-top:14px; font-family:Arial,sans-serif; font-size:clamp(15px,2vw,23px); letter-spacing:.08em; }
+  #caption.final { font-size:clamp(25px,4.2vw,49px); }
+  #caption.final .small { font-family:Georgia,serif; font-size:clamp(19px,2.7vw,30px); letter-spacing:.12em; margin-top:20px; }
+  #caption.pulse { animation:pulse 2.8s ease-in-out infinite; }
+  @keyframes pulse { 0%,100% { text-shadow:0 0 16px rgba(255,211,198,.28); } 50% { text-shadow:0 0 28px rgba(255,211,198,.7),0 0 50px rgba(255,170,190,.28); } }
+  .screen { position:absolute; inset:0; display:none; align-items:center; justify-content:center; flex-direction:column; gap:18px; text-align:center; padding:30px; background:radial-gradient(ellipse at center,#101a35,#02040b 72%); color:#fff5ee; z-index:5; }
+  .screen.visible { display:flex; }
+  #rotate .phone { font:300 54px Arial,sans-serif; opacity:.9; animation:turn 2.4s ease-in-out infinite; }
+  @keyframes turn { 0%,100% { transform:rotate(0deg); } 50% { transform:rotate(90deg); } }
+  .screen p { margin:0; font-size:clamp(20px,4vw,30px); letter-spacing:.04em; }
+  .screen small { color:#b9c1d5; font:14px Arial,sans-serif; }
+  button { border:1px solid rgba(255,226,214,.55); background:linear-gradient(135deg,rgba(255,225,212,.18),rgba(176,143,190,.12)); color:#fff7f2; border-radius:999px; padding:15px 34px; font:16px Arial,sans-serif; letter-spacing:.12em; box-shadow:0 0 28px rgba(255,190,185,.13); -webkit-appearance:none; }
+  button:active { transform:scale(.98); }
+  #loading { z-index:7; display:none; background:radial-gradient(ellipse at 50% 45%,rgba(23,34,67,.96),rgba(2,4,11,.99) 72%); }
+  #loading.visible { display:flex; }
+  #loading .mark { width:54px;height:54px;border:1px solid rgba(255,220,210,.25);border-top-color:#f6c9c1;border-radius:50%;animation:spin 1.3s linear infinite;box-shadow:0 0 24px rgba(255,190,190,.12); }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  #loading p { font-size:clamp(17px,3vw,23px); }
+  #loading small { color:#b9c1d5;font:12px Arial,sans-serif;letter-spacing:.08em; }
+  #start { display:none; z-index:6; }
+  #start.visible { display:flex; }
+  #start button { pointer-events:auto; }
+  #error { display:none; color:#ffd9d0; font:14px/1.5 Arial,sans-serif; max-width:32em; }
+  #error.visible { display:block; }
+  #hint { position:absolute; bottom:max(14px,env(safe-area-inset-bottom)); left:0; right:0; text-align:center; color:rgba(210,220,240,.42); font:10px Arial,sans-serif; letter-spacing:.16em; pointer-events:none; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="loading" class="screen visible"><div class="mark"></div><p>Готовим нашу маленькую вселенную…</p><small>ЗАГРУЗКА 3D-СЦЕНЫ</small></div>
+  <div id="rotate" class="screen">
+    <div class="phone">▯</div>
+    <p>Переверните телефон горизонтально</p>
+    <small>Анимация доступна в альбомной ориентации</small>
+  </div>
+  <div id="start" class="screen">
+    <p>Небольшая история о нас</p>
+    <button id="begin">НАЧАТЬ</button>
+    <small id="error">Для этой анимации нужен браузер с поддержкой WebGL.</small>
+  </div>
+  <div id="hud"><div id="caption"></div></div>
+  <div id="hint">ЗВУК НЕ ИСПОЛЬЗУЕТСЯ · 30 СЕКУНД</div>
+</div>
+
+<script>
+// Если CDN не отдаст Three.js или браузер заблокирует модуль, не оставляем пользователя на пустом экране.
+window.__threeModuleBooted = false;
+setTimeout(() => {
+  if (!window.__threeModuleBooted) {
+    const loading = document.getElementById('loading');
+    if (loading) { loading.innerHTML = '<p>Не удалось загрузить 3D-движок</p><small>Проверьте интернет и откройте страницу в Safari ещё раз.</small>'; }
+  }
+}, 12000);
+</script>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+window.__threeModuleBooted = true;
+
+// ------------------------- Ориентация и интерфейс -------------------------
+const loadingScreen = document.querySelector('#loading');
+const rotateScreen = document.querySelector('#rotate');
+const startScreen = document.querySelector('#start');
+const beginButton = document.querySelector('#begin');
+const caption = document.querySelector('#caption');
+const hint = document.querySelector('#hint');
+let started = false, startTime = 0, raf = 0, sceneReady = false;
+
+function isLandscape() {
+  return window.matchMedia('(orientation: landscape)').matches || window.innerWidth > window.innerHeight;
+}
+function updateOrientation() {
+  const landscape = isLandscape();
+  rotateScreen.classList.toggle('visible', !landscape && sceneReady);
+  startScreen.classList.toggle('visible', landscape && !started && sceneReady);
+  if (!landscape && started) {
+    // При повороте в портрет не продолжаем тяжёлый рендер; время сохраняется.
+    cancelAnimationFrame(raf);
+  } else if (landscape && started) {
+    cancelAnimationFrame(raf);
+    lastFrame = performance.now();
+    raf = requestAnimationFrame(render);
+  }
+}
+window.addEventListener('resize', updateOrientation, {passive:true});
+window.addEventListener('orientationchange', () => setTimeout(updateOrientation, 180), {passive:true});
+
+// ------------------------- WebGL и базовая сцена -------------------------
+let renderer, scene, camera, earth, clouds, atmosphere, starField, nebula, heartGroup;
+let kazBorder, mapGlow;
+const hearts = [];
+const clock = new THREE.Clock();
+let lastFrame = 0;
+const clamp = THREE.MathUtils.clamp;
+const smooth = t => { t = clamp(t,0,1); return t*t*(3-2*t); };
+const easeInOut = t => t < .5 ? 4*t*t*t : 1-Math.pow(-2*t+2,3)/2;
+
+try {
+  if (!window.WebGLRenderingContext) throw new Error('WebGL недоступен');
+  renderer = new THREE.WebGLRenderer({antialias:true, alpha:false, powerPreference:'high-performance'});
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.35));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.15;
+  document.querySelector('#app').prepend(renderer.domElement);
+
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x010208);
+  camera = new THREE.PerspectiveCamera(42, window.innerWidth/window.innerHeight, .01, 180);
+  camera.position.set(0,0,16);
+
+  // Звёздное поле: несколько глубин дают параллакс при движении камеры.
+  const starPositions = [];
+  const starColors = [];
+  for (let i=0;i<5200;i++) {
+    const radius = 22 + Math.random()*105;
+    const theta = Math.random()*Math.PI*2;
+    const v = Math.random()*2-1;
+    const s = Math.sqrt(1-v*v);
+    starPositions.push(radius*s*Math.cos(theta), radius*v, radius*s*Math.sin(theta));
+    const tint = Math.random();
+    starColors.push(0.65+tint*.35,0.72+tint*.2,0.85+tint*.15);
+  }
+  const starGeo = new THREE.BufferGeometry();
+  starGeo.setAttribute('position',new THREE.Float32BufferAttribute(starPositions,3));
+  starGeo.setAttribute('color',new THREE.Float32BufferAttribute(starColors,3));
+  starField = new THREE.Points(starGeo,new THREE.PointsMaterial({size:.105,vertexColors:true,transparent:true,opacity:1,sizeAttenuation:true}));
+  scene.add(starField);
+
+  // Процедурные мягкие туманности на CanvasTexture — не требуют внешних ресурсов.
+  function makeNebulaTexture() {
+    const c=document.createElement('canvas'); c.width=1024; c.height=512;
+    const x=c.getContext('2d');
+    const g=x.createRadialGradient(510,250,10,510,250,430);
+    g.addColorStop(0,'rgba(87,92,190,.27)'); g.addColorStop(.35,'rgba(110,52,120,.16)');
+    g.addColorStop(.7,'rgba(28,66,120,.08)'); g.addColorStop(1,'rgba(0,0,0,0)');
+    x.fillStyle=g; x.fillRect(0,0,1024,512);
+    for(let i=0;i<95;i++){
+      const px=Math.random()*1024, py=Math.random()*512, r=25+Math.random()*115;
+      const h=Math.random()>.5?285:215;
+      const q=x.createRadialGradient(px,py,0,px,py,r);
+      q.addColorStop(0,`hsla(${h},65%,65%,.075)`); q.addColorStop(1,'rgba(0,0,0,0)');
+      x.fillStyle=q; x.fillRect(px-r,py-r,r*2,r*2);
+    }
+    const tex=new THREE.CanvasTexture(c); tex.colorSpace=THREE.SRGBColorSpace; return tex;
+  }
+  nebula = new THREE.Mesh(new THREE.SphereGeometry(95,32,20),new THREE.MeshBasicMaterial({map:makeNebulaTexture(),side:THREE.BackSide,transparent:true,opacity:.8,depthWrite:false}));
+  scene.add(nebula);
+
+  // ------------------------- Земля: текстуры с процедурным fallback -------------------------
+  const loader = new THREE.TextureLoader();
+  loader.setCrossOrigin('anonymous');
+  function fallbackEarth() {
+    const c=document.createElement('canvas'); c.width=1024;c.height=512;
+    const x=c.getContext('2d');
+    const g=x.createLinearGradient(0,0,0,512); g.addColorStop(0,'#102d50');g.addColorStop(.5,'#12618a');g.addColorStop(1,'#0b2445');
+    x.fillStyle=g;x.fillRect(0,0,1024,512);
+    for(let i=0;i<1800;i++){x.fillStyle=`rgba(${30+Math.random()*35},${100+Math.random()*80},${55+Math.random()*40},${Math.random()*.22})`;x.beginPath();x.ellipse(Math.random()*1024,Math.random()*512,5+Math.random()*35,2+Math.random()*13,Math.random()*3,0,Math.PI*2);x.fill();}
+    const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t;
+  }
+  const earthMap = fallbackEarth();
+  loader.load('https://threejs.org/examples/textures/planets/earth_atmos_2048.jpg', t => {t.colorSpace=THREE.SRGBColorSpace;earth.material.map=t;earth.material.needsUpdate=true;}, undefined, ()=>{});
+  const earthMat = new THREE.MeshPhongMaterial({map:earthMap,shininess:12,specular:new THREE.Color(0x243b59)});
+  earth = new THREE.Mesh(new THREE.SphereGeometry(4,96,72),earthMat);
+  earth.position.set(0,0,-1.7); scene.add(earth);
+
+  const cloudMat = new THREE.MeshPhongMaterial({color:0xffffff,transparent:true,opacity:.24,depthWrite:false});
+  clouds = new THREE.Mesh(new THREE.SphereGeometry(4.025,72,56),cloudMat); earth.add(clouds);
+  loader.load('https://threejs.org/examples/textures/planets/earth_clouds_1024.png',t=>{cloudMat.map=t;cloudMat.transparent=true;cloudMat.opacity=.36;cloudMat.needsUpdate=true;},undefined,()=>{});
+
+  // Атмосферное свечение — Fresnel shader.
+  atmosphere = new THREE.Mesh(new THREE.SphereGeometry(4.16,72,56),new THREE.ShaderMaterial({
+    transparent:true, side:THREE.BackSide, depthWrite:false,
+    uniforms:{glowColor:{value:new THREE.Color(0x3b9fff)},intensity:{value:1.35}},
+    vertexShader:`varying vec3 vNormal; varying vec3 vView; void main(){vNormal=normalize(normalMatrix*normal);vec4 mv=modelViewMatrix*vec4(position,1.0);vView=normalize(-mv.xyz);gl_Position=projectionMatrix*mv;}`,
+    fragmentShader:`varying vec3 vNormal; varying vec3 vView; uniform vec3 glowColor; uniform float intensity; void main(){float f=pow(1.0-max(dot(normalize(vNormal),normalize(vView)),0.0),2.6);gl_FragColor=vec4(glowColor, f*intensity*.55);}`
+  }));
+  earth.add(atmosphere);
+
+  const ambient = new THREE.AmbientLight(0x7894c8,1.1); scene.add(ambient);
+  const sun = new THREE.DirectionalLight(0xffe6d2,2.4); sun.position.set(-7,4,8); scene.add(sun);
+
+  // Контур условной границы Казани на поверхности видимого участка Земли.
+  // Полигон намеренно упрощённый, декоративный, не является официальной GIS-границей.
+  const borderPoints = [];
+  const polygon = [[0,0],[.28,.05],[.43,.22],[.36,.42],[.12,.48],[-.12,.37],[-.25,.17],[-.16,-.02],[0,0]];
+  for(const [x,y] of polygon) borderPoints.push(new THREE.Vector3(x*1.1,y*.8,4.055));
+  const borderGeo = new THREE.BufferGeometry().setFromPoints(borderPoints);
+  kazBorder = new THREE.LineLoop(borderGeo,new THREE.LineBasicMaterial({color:0xffc7b2,transparent:true,opacity:0}));
+  earth.add(kazBorder);
+
+  // ------------------------- Сердечки-частицы -------------------------
+  function heartTexture() {
+    const c=document.createElement('canvas');c.width=128;c.height=128;
+    const x=c.getContext('2d');x.translate(64,62);x.beginPath();
+    x.moveTo(0,39);x.bezierCurveTo(-75,-8,-42,-58,0,-25);x.bezierCurveTo(42,-58,75,-8,0,39);
+    const g=x.createRadialGradient(-12,-18,2,0,0,65);g.addColorStop(0,'rgba(255,235,229,1)');g.addColorStop(.45,'rgba(255,169,181,.85)');g.addColorStop(1,'rgba(232,123,164,.3)');
+    x.fillStyle=g;x.shadowColor='#ffb6c8';x.shadowBlur=18;x.fill();
+    return new THREE.CanvasTexture(c);
+  }
+  const hTex=heartTexture(); heartGroup=new THREE.Group();scene.add(heartGroup);
+  hearts.length = 0;
+  for(let i=0;i<70;i++){
+    const mat=new THREE.SpriteMaterial({map:hTex,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending});
+    const spr=new THREE.Sprite(mat);const scale=.12+Math.random()*.19;
+    spr.scale.set(scale,scale,1);spr.position.set((Math.random()-.5)*17,(Math.random()-.5)*10,-2-Math.random()*24);
+    spr.userData={phase:Math.random()*6.28,speed:.12+Math.random()*.22,base:scale};heartGroup.add(spr);hearts.push(spr);
+  }
+
+  // Сцена и renderer готовы. Можно показывать кнопку запуска.
+  sceneReady = true;
+  loadingScreen.classList.remove('visible');
+  updateOrientation();
+
+} catch (e) {
+  console.error(e);
+  loadingScreen.classList.remove('visible');
+  document.querySelector('#error').textContent = 'Не удалось создать 3D-сцену. Проверьте подключение к интернету и поддержку WebGL в Safari.';
+  document.querySelector('#error').classList.add('visible');
+  sceneReady = false;
+  startScreen.classList.add('visible');
+}
+
+// ------------------------- Тексты и кинематографичный таймлайн -------------------------
+const scenes = [
+  {at:0, until:7, html:'Где-то во Вселенной…'},
+  {at:7, until:12, html:'…на одной маленькой планете…'},
+  {at:12, until:17, html:'09.02.2026 — знакомство'},
+  {at:17, until:21, html:'14.02.2026 — начало отношений'},
+  {at:21, until:24, html:'14.10.2026 — день рождения кисы'},
+  {at:24, until:26, html:'<span class="date">14.12.2026</span><span class="big">10 месяцев вместе</span><span class="small">🤍 ✨</span>', cls:'pulse'},
+  {at:26, until:30, html:'Спасибо, что остаёшься со мной<span class="small">Злата и Егор</span>', cls:'final'}
+];
+let activeScene=-1;
+function updateCaption(t) {
+  const index=scenes.findIndex(s=>t>=s.at && t<s.until);
+  if(index!==activeScene){
+    activeScene=index;
+    caption.className='';
+    caption.innerHTML=index>=0?scenes[index].html:'';
+    if(index>=0){caption.classList.add('show');if(scenes[index].cls)caption.classList.add(...scenes[index].cls.split(' '));}
+  }
+  if(t>=29.1) caption.style.opacity=String(1-smooth((t-29.1)/.9));
+}
+
+// Камера: мягкие ключевые положения, интерполяция ease-in/out.
+const cameraKeys=[
+  {t:0,p:[0,.15,16],look:[0,0,-2]},
+  {t:7,p:[0,.2,9.2],look:[0,0,-1.7]},
+  {t:12,p:[-.3,.5,6.8],look:[0,0,-1.7]},
+  {t:17,p:[-.55,.65,6.0],look:[0,0,-1.7]},
+  {t:21,p:[-.35,.45,5.55],look:[0,0,-1.7]},
+  {t:24,p:[0,.2,5.2],look:[0,0,-1.7]},
+  {t:26,p:[0,0,7.5],look:[0,0,0]},
+  {t:30,p:[0,0,8.5],look:[0,0,0]}
+];
+function cameraAt(t) {
+  let i=0;while(i<cameraKeys.length-2 && t>cameraKeys[i+1].t)i++;
+  const a=cameraKeys[i],b=cameraKeys[i+1],u=easeInOut((t-a.t)/(b.t-a.t));
+  const v=a.p.map((n,k)=>THREE.MathUtils.lerp(n,b.p[k],u));
+  const l=a.look.map((n,k)=>THREE.MathUtils.lerp(n,b.look[k],u));
+  camera.position.set(...v);camera.lookAt(...l);
+}
+function animateScene(t,dt) {
+  const galaxy=smooth(t/7);
+  earth.visible=true;
+  earth.scale.setScalar(0.075+0.645*galaxy);
+  earth.rotation.y= -0.55 + t*.025;
+  clouds.rotation.y=t*.031;
+  starField.rotation.y=t*.0018;starField.rotation.x=Math.sin(t*.07)*.012;
+  nebula.rotation.z=t*.002;
+  const borderFade=smooth((t-17)/1.2)*(1-smooth((t-24)/1.0));
+  kazBorder.material.opacity=.95*borderFade;
+  kazBorder.scale.setScalar(1+Math.sin(t*2.2)*.018);
+  const heartFade=smooth((t-0)/2);
+  const finalBoost=smooth((t-25.3)/2.2);
+  hearts.forEach((h,i)=>{
+    const d=h.userData;
+    h.position.y += Math.sin(t*d.speed+d.phase)*dt*.12;
+    h.position.x += Math.cos(t*d.speed*.7+d.phase)*dt*.06;
+    h.material.opacity=(.13+finalBoost*.72)*heartFade*(.55+.45*Math.sin(t*1.4+d.phase));
+    const s=d.base*(1+finalBoost*.65);
+    h.scale.set(s,s,1);
+  });
+  // Слегка затемняем сцену на переходе к финальным словам.
+  if(t>24){const k=smooth((t-24)/2);renderer.toneMappingExposure=1.15-.48*k;}
+  else renderer.toneMappingExposure=1.15;
+  cameraAt(t);
+}
+
+function render(now) {
+  if(!started || !renderer || !isLandscape()) return;
+  const elapsed=Math.min(30,(now-startTime)/1000);
+  const dt=Math.min(.05, Math.max(.001, (now-lastFrame)/1000 || .016));
+  lastFrame=now;
+  try {
+    animateScene(elapsed,dt);
+    updateCaption(elapsed);
+    renderer.render(scene,camera);
+  } catch (err) {
+    console.error('Animation/render error:', err);
+    started=false;
+    caption.classList.remove('show');
+    startScreen.classList.add('visible');
+    const errorBox=document.querySelector('#error');
+    errorBox.textContent='Ошибка анимации: '+(err && err.message ? err.message : 'неизвестная ошибка')+'. Обновите страницу.';
+    errorBox.classList.add('visible');
+    return;
+  }
+  if(elapsed<30) raf=requestAnimationFrame(render);
+  else {
+    caption.style.opacity='0';
+    hint.style.opacity='0';
+    setTimeout(()=>{started=false;startScreen.classList.add('visible');hint.style.opacity='1';caption.className='';caption.innerHTML='';},1300);
+  }
+}
+function startAnimation() {
+  if(!renderer || !isLandscape()) return;
+  started=true;startTime=performance.now();lastFrame=startTime;activeScene=-1;
+  startScreen.classList.remove('visible');caption.style.opacity='';hint.style.opacity='1';
+  clock.start();raf=requestAnimationFrame(render);
+}
+beginButton.addEventListener('click',startAnimation);
+window.addEventListener('resize',()=>{
+  if(renderer && camera){
+    camera.aspect=window.innerWidth/window.innerHeight;
+    camera.fov=42;camera.updateProjectionMatrix();
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.7));
+    renderer.setSize(window.innerWidth,window.innerHeight);
+  }
+},{passive:true});
+
+updateOrientation();
+</script>
+</div>
+</body>
+</html>
